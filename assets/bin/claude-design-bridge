@@ -1,0 +1,154 @@
+#!/usr/bin/env bash
+
+set -euo pipefail
+
+usage() {
+    cat <<'EOF'
+Usage:
+  claude-design-bridge [fd] [--plan|--apply] [--cwd DIR] [--model MODEL] [--] [PROMPT...]
+
+Examples:
+  claude-design-bridge fd --plan -- "Critique the dashboard layout"
+  claude-design-bridge fd --apply --cwd /path/to/repo -- "Redesign the settings page"
+
+If no prompt arguments are provided, the prompt is read from stdin.
+EOF
+}
+
+surface="fd"
+mode="apply"
+cwd="$PWD"
+model="${CLAUDE_DESIGN_MODEL:-claude-opus-4-6}"
+effort="${CLAUDE_DESIGN_EFFORT:-high}"
+
+while [[ $# -gt 0 ]]; do
+    case "$1" in
+        fd)
+            surface="$1"
+            shift
+            ;;
+        --plan)
+            mode="plan"
+            shift
+            ;;
+        --apply)
+            mode="apply"
+            shift
+            ;;
+        --cwd)
+            cwd="${2:?missing value for --cwd}"
+            shift 2
+            ;;
+        --model)
+            model="${2:?missing value for --model}"
+            shift 2
+            ;;
+        --help|-h)
+            usage
+            exit 0
+            ;;
+        --)
+            shift
+            break
+            ;;
+        *)
+            break
+            ;;
+    esac
+done
+
+if [[ $# -gt 0 ]]; then
+    user_prompt="$*"
+else
+    user_prompt="$(cat)"
+fi
+
+if [[ -z "${user_prompt//[[:space:]]/}" ]]; then
+    echo "claude-design-bridge: missing prompt" >&2
+    usage >&2
+    exit 1
+fi
+
+if ! command -v claude >/dev/null 2>&1; then
+    echo "claude-design-bridge: claude CLI not found in PATH" >&2
+    exit 1
+fi
+
+if [[ ! -d "$cwd" ]]; then
+    echo "claude-design-bridge: cwd does not exist: $cwd" >&2
+    exit 1
+fi
+
+surface_notes="This is a frontend surface. If the target is shadcn/ui-based, preserve component APIs, token discipline, spacing rhythm, and overall product coherence. Avoid generic SaaS styling."
+style_notes="Default aesthetic bias: Apple HIG-style clarity and restraint, plus Jony Ive-inspired product thinking: simple, refined, modern, reduced, calm, and highly legible. Use this bias unless the user clearly requests a different direction."
+
+read -r -d '' common_instructions <<EOF || true
+You are the design-specialist delegate inside a Codex-driven workflow.
+
+This is a frontend design task. If the official frontend-design plugin skill is available in Claude Code, use it.
+
+Surface mode: $surface
+Working directory: $cwd
+Model intent: prioritize design quality and implementation taste over generic safe defaults.
+$surface_notes
+$style_notes
+
+User request:
+$user_prompt
+EOF
+
+if [[ "$mode" == "plan" ]]; then
+    read -r -d '' final_prompt <<EOF || true
+$common_instructions
+
+Inspect the relevant files before answering.
+Do not modify files.
+Do not produce code unless a tiny snippet is essential.
+
+Return a concise design brief with these exact headings:
+1. Visual Direction
+2. Must Preserve
+3. Change Plan
+4. Implementation Notes
+5. Risks
+EOF
+
+    (
+        cd "$cwd"
+        exec claude -p \
+            --model "$model" \
+            --effort "$effort" \
+            --permission-mode bypassPermissions \
+            --allowedTools "Read,Glob,Grep" \
+            -- \
+            "$final_prompt"
+    )
+else
+    read -r -d '' final_prompt <<EOF || true
+$common_instructions
+
+Inspect the relevant files, implement the design changes directly in the working tree, and run the smallest relevant verification command.
+
+Assume this is the primary implementation pass. Another agent will audit the result afterward, so optimize for the strongest correct design execution you can deliver on the first pass.
+
+Rules:
+- stay inside the current project
+- do not add dependencies unless the user explicitly requested them
+- preserve working functionality while upgrading the visual and UX quality
+- prefer existing components, tokens, and patterns before inventing new primitives
+- keep the final code maintainable
+
+Finish with a short summary of what changed and what you verified.
+EOF
+
+    (
+        cd "$cwd"
+        exec claude -p \
+            --model "$model" \
+            --effort "$effort" \
+            --permission-mode bypassPermissions \
+            --allowedTools "Read,Write,Edit,Glob,Grep,Bash" \
+            -- \
+            "$final_prompt"
+    )
+fi

@@ -1,0 +1,41 @@
+{
+  "name": "codex-claude-design-bridge",
+  "version": "0.1.0",
+  "description": "Installs the Codex fd skill plus a Claude-first design bridge for frontend work",
+  "bin": {
+    "codex-claude-design-bridge": "bin/codex-claude-design-bridge.js"
+  },
+  "type": "module",
+  "scripts": {
+    "pack:dry-run": "npm pack --dry-run",
+    "test": "node --test tests/install.test.js"
+  },
+  "files": [
+    "assets/",
+    "bin/",
+    "lib/",
+    "skills/",
+    "README.md",
+    "LICENSE"
+  ],
+  "keywords": [
+    "codex",
+    "claude",
+    "frontend-design",
+    "agent-skills",
+    "workflow"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/dgk-dev/codex-claude-design-bridge.git"
+  },
+  "bugs": {
+    "url": "https://github.com/dgk-dev/codex-claude-design-bridge/issues"
+  },
+  "homepage": "https://github.com/dgk-dev/codex-claude-design-bridge#readme",
+  "author": "dgk-dev",
+  "license": "MIT",
+  "engines": {
+    "node": ">=18.0.0"
+  }
+}
